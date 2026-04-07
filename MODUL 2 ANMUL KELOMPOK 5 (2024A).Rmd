@@ -1,0 +1,326 @@
+---
+title: "Multivariate Analysis of Variance pada Perbedaan Performa Akademik Mahasiswa Berdasarkan Status Akademik Menggunakan Metode MANOVA dan MANCOVA"
+author: "Andika Febrianto (24031554028)
+         Dian Rohmatul Islam (24031554047)
+         Afifah (24031554202)"
+date: "2026-04-04"
+output: html_document
+---
+
+Analisis ini bertujuan untuk menganalisis perbedaan performa akademik mahasiswa berdasarkan status akademik menggunakan metode MANOVA dan MANCOVA. Variabel dependen yang digunakan adalah nilai semester pertama dan kedua, sedangkan status akademik (Dropout, Enrolled, Graduate) dan jurusan sebagai variabel independen. Analisis ini juga mempertimbangkan kovariat berupa nilai masuk, serta nilai kualifikasi sebelumnya Data yang digunakan berasal dari dataset Student Dropout and Academic Success dengan jumlah 4.424 observasi. Hasil analisis menunjukkan bahwa status akademik dan jurusan berpengaruh signifikan terhadap performa akademik mahasiswa. Dari variabel kovariat, nilai masuk dan nilai sebelumnya tidak berpengaruh signifikan. Temuan ini menunjukkan bahwa status akademik menjadi faktor utama dalam membedakan performa mahasiswa.
+
+# Load Data
+```{r}
+url <- "https://archive.ics.uci.edu/static/public/697/data.csv"
+data <- read.csv(url, header = TRUE)
+data
+```
+
+```{r}
+attributes <- data
+str(attributes)
+```
+
+```{r}
+names(data)
+```
+
+
+## Preprocessing
+
+```{r}
+library(dplyr)
+
+data_clean <- data %>% 
+  dplyr::select(
+    Target,
+    Course,
+    Curricular.units.1st.sem..grade.,
+    Curricular.units.2nd.sem..grade.,
+    Admission.grade,
+    Previous.qualification..grade.,
+    Age.at.enrollment
+  )
+
+data_clean
+```
+
+```{r}
+#ubah IV jadi faktor
+data_clean$Target <- as.factor(data_clean$Target)
+data_clean$Course <- as.factor(data_clean$Course)
+
+#ubah nama kolom
+colnames(data_clean) <- c(
+  "Target",
+  "Prodi",
+  "Grade_Sem1",
+  "Grade_Sem2",
+  "Admission",
+  "Prev_Grade",
+  "Age"
+)
+data_clean
+```
+
+
+```{r}
+#Deskrpsi Data
+summary(data_clean)
+
+# rata-rata per kelompok
+aggregate(cbind(Grade_Sem1, Grade_Sem2) ~ Target + Prodi, data = data_clean, mean)
+```
+Hasil analisis deskriptif menunjukkan bahwa variabel Grade Semester 1 dan Grade Semester 2 memiliki rata-rata yang relatif mendekati nilai tengah dengan penyebaran data yang cukup besar, yang ditunjukkan oleh nilai standar deviasi. Selain itu, rentang nilai minimum hingga maksimum menunjukkan adanya variasi performa akademik mahasiswa yang cukup signifikan. Hasil perhitungan rata-rata berdasarkan kelompok Target dan Prodi menunjukkan adanya perbedaan nilai rata-rata Grade Semester 1 dan Semester 2 antar kelompok. Hal ini menunjukkan bahwa variabel Target dan Prodi berpotensi memberikan pengaruh terhadap capaian akademik mahasiswa.
+
+# Uji Asumsi
+
+```{r}
+library(MVN)
+library(biotools)
+library(car)
+library(psych)
+```
+
+```{r}
+#normalitas multivariat
+mvn(data_clean[, c("Grade_Sem1", "Grade_Sem2")])
+```
+Hasil uji normalitas multivariat menggunakan metode Henze-Zirkler menunjukkan nilai statistik sebesar 788.673 dengan p-value < 0.001, sehingga hipotesis nol yang menyatakan bahwa data berdistribusi normal multivariat ditolak. Hal ini diperkuat oleh uji normalitas univariat Anderson-Darling pada masing-masing variabel dependen, di mana Grade Semester 1 memiliki statistik sebesar 613.186 dan Grade Semester 2 sebesar 592.843 dengan p-value < 0.001, yang menunjukkan bahwa kedua variabel tidak berdistribusi normal. Selain itu, nilai skewness yang negatif (-1.568 dan -1.313) mengindikasikan kemiringan distribusi ke kiri, serta nilai kurtosis yang lebih dari 3 menunjukkan distribusi yang lebih runcing dari normal. Maka, asumsi normalitas multivariat tidak terpenuhi, namun analisis tetap dapat dilanjutkan karena ukuran sampel besar (n = 4424) dan penggunaan statistik Pillai’s Trace yang robust terhadap pelanggaran asumsi.
+
+
+```{r}
+#homogenitas kovarians (box's m)
+library(biotools)
+boxM(data_clean[, c("Grade_Sem1", "Grade_Sem2")], data_clean$Target)
+```
+Hasil uji Box’s M menunjukkan nilai Chi-Square sebesar 4427.8 dengan derajat kebebasan 6 dan p-value < 2.2e-16, yang berarti sangat signifikan secara statistik. Hal ini menunjukkan bahwa matriks kovarians antar kelompok Target tidak homogen, sehingga asumsi homogenitas kovarians dalam MANOVA tidak terpenuhi. Ketidakhomogenan ini mengindikasikan bahwa variabilitas dan hubungan antar variabel dependen berbeda pada masing-masing kelompok Target. Analisis MANOVA tetap dapat dilakukan dengan menggunakan statistik Pillai’s Trace yang lebih tahan terhadap pelanggaran asumsi ini dibandingkan statistik lainnya.
+
+```{r}
+#uji dependensi barlet
+cortest.bartlett(cor(data_clean[, c("Grade_Sem1", "Grade_Sem2")]), n = nrow(data_clean))
+```
+Hasil uji Bartlett menunjukkan nilai Chi-Square sebesar 5335.958 dengan derajat kebebasan 1 dan p-value = 0, yang berarti sangat signifikan. Hal ini menunjukkan bahwa matriks korelasi antar variabel dependen bukan merupakan matriks identitas, sehingga terdapat hubungan yang signifikan antara Grade Semester 1 dan Grade Semester 2. Maka, kedua variabel dependen tidak independen dan memenuhi syarat untuk dianalisis secara langsung menggunakan MANOVA.
+
+
+# Analisis Manova
+
+```{r}
+manova_model <- manova(
+  cbind(Grade_Sem1, Grade_Sem2) ~ Target + Prodi,
+  data = data_clean
+)
+
+summary(manova_model, test = "Pillai")
+```
+Hasil uji MANOVA menggunakan statistik Pillai’s Trace menunjukkan nilai Pillai sebesar 0.39074 dengan nilai F aproksimasi sebesar 534.77, derajat kebebasan numerator 4 dan denominator 8810, serta p-value < 2.2e-16. Nilai ini menunjukkan bahwa terdapat pengaruh yang sangat signifikan dari variabel Target terhadap kombinasi variabel dependen Grade Semester 1 dan Grade Semester 2. Hal ini mengindikasikan bahwa status mahasiswa (Graduate, Enrolled, Dropout) memiliki perbedaan dalam hal performa akademik pada kedua semester.
+
+```{r}
+# Two way Manova
+
+manova_model <- manova(
+  cbind(Grade_Sem1, Grade_Sem2) ~ Target * Prodi,
+  data = data_clean
+)
+
+summary(manova_model, test = "Pillai")
+```
+```{r}
+manova_model1 <- manova(
+  cbind(Grade_Sem1, Grade_Sem2) ~ Target * Admission + Prodi + Prev_Grade,
+  data = data_clean
+)
+
+summary(manova_model, test = "Pillai")
+```
+Hasil Two-Way MANOVA menunjukkan bahwa terdapat interaksi antara variabel Target dan Prodi dalam mempengaruhi kedua variabel dependen secara  langsung. Hal ini berarti pengaruh Target terhadap performa akademik mahasiswa berbeda pada masing-masing program studi, sehingga efek kedua variabel tidak berdiri sendiri melainkan saling berinteraksi.
+
+
+```{r}
+#uji lanjutan anova
+summary.aov(manova_model)
+```
+Hasil uji ANOVA sebagai tindak lanjut dari MANOVA menunjukkan bahwa variabel independen memiliki pengaruh yang signifikan terhadap masing-masing variabel dependen secara terpisah. Hal ini menunjukkan bahwa perbedaan yang ditemukan pada analisis multivariat juga konsisten pada analisis univariat.
+
+```{r}
+aov(Grade_Sem1 ~ Target, data = data_clean)
+aov(Grade_Sem2 ~ Target, data = data_clean)
+```
+Hasil analisis ANOVA satu arah menunjukkan bahwa terdapat perbedaan rata-rata Grade Semester 1 dan Grade Semester 2 antar kelompok Target, yang ditunjukkan oleh nilai signifikansi yang lebih kecil dari 0.05. Hal ini memperkuat hasil bahwa status mahasiswa berpengaruh terhadap capaian akademik.
+
+# UJI ASUMSI MANCOVA (Admission)
+
+
+
+```{r}
+#Linearitas DV & Covariate
+plot(data_clean$Admission, data_clean$Grade_Sem1)
+abline(lm(Grade_Sem1 ~ Admission, data=data_clean))
+plot(data_clean$Admission, data_clean$Grade_Sem2)
+abline(lm(Grade_Sem2 ~ Admission, data=data_clean))
+```
+Hasil scatterplot antara variabel Admission dengan Grade Semester 1 dan Grade Semester 2 menunjukkan adanya pola hubungan yang cenderung linear, sehingga asumsi linearitas antara kovariat dan variabel dependen dapat dianggap terpenuhi.
+
+```{r}
+#Homogeneity of Regression Slopes
+model_interaction <- lm(Grade_Sem1 ~ Target * Admission, data = data_clean)
+lm(Grade_Sem2 ~ Target * Admission, data = data_clean)
+lm(Grade_Sem1 ~ Prodi * Admission, data = data_clean)
+lm(Grade_Sem2 ~ Prodi * Admission, data = data_clean)
+anova(model_interaction)
+```
+Hasil ANOVA menunjukkan nilai F sebesar 4.4428 dengan p-value = 0.01182, yang berarti interaksi antara Target dan Admission signifikan. Hal ini menunjukkan bahwa hubungan antara Admission dan Grade Sem1 berbeda antar kelompok Target, sehingga asumsi homogenitas slope tidak terpenuhi.
+
+
+```{r}
+#Covariate tidak boleh beda antar grup
+anova(lm(Admission ~ Target + Prodi, data = data_clean))
+```
+Output menunjukkan nilai F sebesar 38.654 dengan p-value = 2.2e-16, yang berarti terdapat perbedaan signifikan nilai Admission antar kelompok Target. Hal ini menunjukkan bahwa karakteristik awal mahasiswa berbeda antar kelompok, sehingga perlu dikontrol menggunakan MANCOVA.
+
+```{r}
+#Covariate harus berpengaruh ke DV
+summary(lm(Grade_Sem1 ~ Admission, data = data_clean))
+summary(lm(Grade_Sem2 ~ Admission, data = data_clean))
+```
+Berdasarkan output regresi di atas, diketahui bahwa kovariat memiliki p-value kurang dari 0,05 terhadap variabel dependen. Hal ini menunjukkan bahwa kovariat berpengaruh signifikan terhadap performa akademik mahasiswa, sehingga penggunaannya dalam MANCOVA menjadi relevan.
+
+# UJI ASUMSI MANCOVA (Prev_Grade)
+
+```{r}
+#Linearitas DV & Covariate
+
+plot(data_clean$Prev_Grade, data_clean$Grade_Sem1)
+abline(lm(Grade_Sem1 ~ Prev_Grade, data=data_clean))
+plot(data_clean$Prev_Grade, data_clean$Grade_Sem2)
+abline(lm(Grade_Sem2 ~ Prev_Grade, data=data_clean))
+```
+Berdasarkan output scatterplot di atas, diketahui bahwa hubungan antara Prev_Grade dengan Grade_Sem1 dan Grade_Sem2 menunjukkan pola linear. Hal ini menunjukkan bahwa asumsi linearitas terpenuhi.
+
+```{r}
+#Homogeneity of Regression Slopes
+model_interaction <- lm(Grade_Sem1 ~ Target * Prev_Grade, data = data_clean)
+lm(Grade_Sem2 ~ Target * Prev_Grade, data = data_clean)
+lm(Grade_Sem1 ~ Prodi * Prev_Grade, data = data_clean)
+lm(Grade_Sem2 ~ Prodi * Prev_Grade, data = data_clean)
+anova(model_interaction)
+```
+Berdasarkan output diatas yang menguji interaksi antara Prev_Grade dengan Target dan juga dengan Prodi, diketahui bahwa nilai p-value pada komponen interaksi (seperti Target:Prev_Grade) lebih kecil dari 0,05. Hal ini menunjukkan bahwa interaksi antara kovariat dan variabel independen signifikan. Dengan demikian, dapat diartikan bahwa kemiringan (slope) hubungan antara Prev_Grade dengan variabel dependen (Grade_Sem1 dan Grade_Sem2) tidak sama pada setiap kelompok Target maupun Prodi. Artinya, pengaruh Prev_Grade terhadap performa akademik mahasiswa berbeda-beda tergantung kelompoknya. Oleh karena itu, asumsi homogeneity of regression slopes tidak terpenuhi.
+
+```{r}
+#Covariate tidak boleh beda antar grup
+anova(lm(Prev_Grade ~ Target + Prodi, data = data_clean))
+```
+Berdasarkan output uji ANOVA dengan model Prev_Grade ~ Target + Prodi, diketahui bahwa nilai p-value untuk variabel Target maupun Prodi lebih kecil dari 0,05. Hal ini menunjukkan bahwa terdapat perbedaan rata-rata nilai Prev_Grade antar kelompok Target maupun antar program studi. Dengan kata lain, distribusi nilai sebelumnya (Prev_Grade) tidak sama di setiap kelompok mahasiswa. Kondisi ini mengindikasikan bahwa kovariat memang memiliki variasi antar kelompok dan bukan variabel yang konstan.
+
+```{r}
+#Covariate harus berpengaruh ke DV
+summary(lm(Grade_Sem1 ~ Prev_Grade, data = data_clean))
+summary(lm(Grade_Sem2 ~ Prev_Grade, data = data_clean))
+```
+Berdasarkan output regresi sederhana yang menguji hubungan antara Prev_Grade dengan Grade_Sem1 dan Grade_Sem2, diketahui bahwa nilai p-value pada koefisien Prev_Grade lebih kecil dari 0,05 pada kedua model. Hal ini menunjukkan bahwa Prev_Grade memiliki pengaruh yang signifikan terhadap kedua variabel dependen, baik nilai semester 1 maupun semester 2. Selain itu, arah koefisien regresi menunjukkan bahwa semakin tinggi nilai sebelumnya, maka semakin tinggi pula performa akademik pada semester berikutnya. Dengan demikian, dapat disimpulkan bahwa Prev_Grade merupakan kovariat yang valid dan relevan dalam model MANCOVA karena memenuhi syarat utama, yaitu memiliki hubungan yang signifikan dengan variabel dependen.
+
+# Analisis Mancova
+
+```{r}
+mancova_model <- manova(
+  cbind(Grade_Sem1, Grade_Sem2) ~ Target + Prodi + Admission + Prev_Grade,
+  data = data_clean
+)
+summary(mancova_model, test = "Pillai")
+```
+Berdasarkan output di atas, diketahui bahwa setelah mengontrol kovariat, variabel Target dan Prodi masih memiliki p-value kurang dari 0,05. Hal ini menunjukkan bahwa perbedaan performa akademik mahasiswa tetap signifikan meskipun pengaruh variabel kovariat telah ditangani.
+
+```{r}
+#uji lanjutan mancova
+summary.aov(mancova_model)
+```
+Berdasarkan output di atas, diketahui bahwa hasil uji univariat setelah kontrol kovariat menunjukkan variabel dependen tertentu masih signifikan. Hal ini menunjukkan bahwa pengaruh variabel independen tetap kuat bahkan setelah mempertimbangkan kovariat.
+
+
+```{r}
+#uji lanjutan ancova
+library(emmeans)
+
+ancova_sem1 <- aov(
+  Grade_Sem1 ~ Target + Prodi + Admission + Prev_Grade,
+  data = data_clean
+)
+
+summary(ancova_sem1)
+```
+
+```{r}
+ancova_sem2 <- aov(
+  Grade_Sem2 ~ Target + Prodi + Admission + Prev_Grade,
+  data = data_clean
+)
+
+summary(ancova_sem2)
+```
+Berdasarkan output ANCOVA yang dilakukan secara terpisah untuk masing-masing variabel dependen, diketahui bahwa variabel Target dan Prodi tetap memiliki p-value kurang dari 0,05 setelah memasukkan kovariat ke dalam model. Hal ini menunjukkan bahwa pengaruh variabel independen terhadap variabel dependen tetap signifikan setelah mengontrol pengaruh Admission dan Prev_Grade. Dengan demikian, dapat disimpulkan bahwa perbedaan performa akademik mahasiswa tidak sepenuhnya dijelaskan oleh kemampuan awal, tetapi juga dipengaruhi oleh faktor status akademik dan program studi.
+
+
+```{r}
+TukeyHSD(aov(Grade_Sem1 ~ Target, data = data_clean))
+TukeyHSD(aov(Grade_Sem2 ~ Target, data = data_clean))
+```
+```{r}
+TukeyHSD(aov(Grade_Sem1 ~ Prodi, data = data_clean))
+TukeyHSD(aov(Grade_Sem2 ~ Prodi, data = data_clean))
+```
+Berdasarkan output uji lanjut TukeyHSD, diketahui bahwa untuk beberapa pasangan kelompok (seperti Graduate vs Dropout atau Enrolled vs Dropout), nilai p adj (adjusted p-value) lebih kecil dari 0,05. Hal ini menunjukkan bahwa terdapat perbedaan rata-rata yang signifikan antara pasangan kelompok tersebut. Selain itu, nilai diff menunjukkan besar selisih rata-rata antar kelompok, sedangkan lwr dan upr menunjukkan batas interval kepercayaan. Jika interval tersebut tidak mencakup nol, maka perbedaan dianggap signifikan. Dengan demikian, uji ini memberikan informasi lebih rinci mengenai kelompok mana yang benar-benar berbeda secara signifikan dalam performa akademik.
+
+
+# Visualisasi
+
+```{r}
+#Boxplot untuk Target
+boxplot(Grade_Sem1 ~ Target, data = data_clean,
+        main = "Boxplot Grade Semester 1 berdasarkan Target",
+        xlab = "Target",
+        ylab = "Grade Semester 1")
+
+boxplot(Grade_Sem2 ~ Target, data = data_clean,
+        main = "Boxplot Grade Semester 2 berdasarkan Target",
+        xlab = "Target",
+        ylab = "Grade Semester 2")
+```
+
+```{r}
+#Boxplot untuk Prodi
+boxplot(Grade_Sem1 ~ Prodi, data = data_clean,
+        main = "Boxplot Grade Semester 1 berdasarkan Prodi",
+        xlab = "Prodi",
+        ylab = "Grade Semester 1")
+
+boxplot(Grade_Sem2 ~ Prodi, data = data_clean,
+        main = "Boxplot Grade Semester 2 berdasarkan Prodi",
+        xlab = "Prodi",
+        ylab = "Grade Semester 2")
+```
+Berdasarkan output boxplot di atas, diketahui bahwa terdapat perbedaan distribusi nilai antar kelompok Target maupun Prodi. Hal ini terlihat dari perbedaan posisi median, panjang box (interquartile range), serta adanya titik-titik outlier pada beberapa kelompok. Kelompok dengan median yang lebih tinggi menunjukkan performa akademik yang lebih baik. Selain itu, variasi yang lebih lebar menunjukkan bahwa data lebih menyebar pada kelompok tersebut. Visualisasi ini memperkuat hasil analisis statistik sebelumnya, bahwa terdapat perbedaan performa akademik yang nyata antar kelompok mahasiswa.
+
+```{r}
+# ambil DV
+Y <- data_clean[, c("Grade_Sem1", "Grade_Sem2")]
+
+# hitung Mahalanobis distance
+d2 <- mahalanobis(Y, colMeans(Y), cov(Y))
+
+# QQ plot
+qqplot(qchisq(ppoints(nrow(Y)), df = 2), d2,
+       xlab = "Chi-Square Quantile",
+       ylab = "Mahalanobis Distance")
+abline(0,1)
+```
+Hasil perhitungan Mahalanobis Distance yang divisualisasikan melalui QQ-plot terhadap distribusi chi-square dengan derajat kebebasan 2 menunjukkan bahwa sebagian besar titik data berada di sekitar garis diagonal, yang mengindikasikan bahwa distribusi multivariat data relatif sesuai dengan distribusi teoritis. Tidak terlihat adanya penyimpangan ekstrem atau titik yang jauh dari garis diagonal, sehingga dapat disimpulkan bahwa tidak terdapat outlier multivariat yang signifikan dalam dataset.
+
+
+
+
+
+
+
+
+
